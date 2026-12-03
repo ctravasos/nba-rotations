@@ -8,7 +8,7 @@ import requests
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from . import stats
-from .config import CURRENT_SEASON, MIN_MPG, MIN_RATE_SHOWN, RECENT_GAMES, season_label
+from .config import CURRENT_SEASON, MIN_MPG, MIN_RATE_FLOOR, MIN_RATE_SHOWN, RECENT_GAMES, season_label
 from .data import ROOT
 
 SITE = ROOT / "site"
@@ -23,6 +23,7 @@ env.globals.update(
     base=os.environ.get("SITE_BASE", "").rstrip("/"),
     COLUMNS=stats.COLUMNS, SLOTS=stats.SLOTS, column_label=stats.column_label, ordinal=stats.ordinal,
     CURRENT_SEASON=CURRENT_SEASON, RECENT_GAMES=RECENT_GAMES, MIN_RATE_SHOWN=MIN_RATE_SHOWN,
+    MIN_RATE_FLOOR=MIN_RATE_FLOOR,
     MIN_MPG=MIN_MPG,
     season_label=season_label, short_name=stats.short_name,
     is_slot=lambda period, phase: (period, phase) in stats.SLOT_KEYS,
@@ -62,6 +63,20 @@ def sign_color(x: float) -> str:
 
 
 env.globals["sign_color"] = sign_color
+
+
+def listed(rows: list[dict], show_recent: bool) -> list[dict]:
+    """Card rows that make the cut, highest PPG first.
+    Current season: 50%+ in Season or L10, and 25%+ in both. Past seasons: 50%+ Season."""
+    def keep(r):
+        if not show_recent:
+            return r["rate"] >= MIN_RATE_SHOWN
+        return (max(r["rate"], r["recent"]) >= MIN_RATE_SHOWN
+                and min(r["rate"], r["recent"]) >= MIN_RATE_FLOOR)
+    return sorted((r for r in rows if keep(r)), key=lambda r: -r["ppg"])
+
+
+env.globals["listed"] = listed
 
 
 def write(path: str, template: str, **ctx) -> None:

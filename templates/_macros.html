@@ -39,9 +39,8 @@
     <colgroup><col class="c-dir"><col><col class="c-ppg"><col class="c-split"><col class="c-rate">{% if show_recent %}<col class="c-rate">{% endif %}{% if opp %}<col class="c-rate">{% endif %}<col class="c-rate"></colgroup>
     <thead><tr><th></th><th>Player</th><th class="num">PPG</th><th class="num" title="Made 2s / made 3s per game">2PM/3PM</th><th class="rate">Season</th>{% if show_recent %}<th class="rate">L{{ RECENT_GAMES }}</th>{% endif %}{% if opp %}<th class="rate" title="All games this season against {{ opp }}">vs {{ opp }}</th>{% endif %}<th class="rate" title="Playoffs, play-in and NBA Cup games">Playoffs/<wbr>Cup</th></tr></thead>
     <tbody>
-    {% set key = 'recent' if show_recent else 'rate' %}
     {% set ns = namespace(any=false) %}
-    {% set listed = c.rows|selectattr('rate', 'ge', MIN_RATE_SHOWN)|selectattr(key, 'ge', MIN_RATE_SHOWN)|sort(attribute='ppg', reverse=true)|list %}
+    {% set listed = listed(c.rows, show_recent) %}
     {% for r in listed %}
       {% set kind = r.kind %}
       {% set ns.any = true %}
@@ -71,7 +70,7 @@
       </tr>
     {% endif %}
     {% if not ns.any %}
-      <tr><td colspan="{{ ncols }}" class="muted">Nothing at {{ MIN_RATE_SHOWN|pct }}+ {{ 'season and L' ~ RECENT_GAMES if show_recent else 'this season' }}</td></tr>
+      <tr><td colspan="{{ ncols }}" class="muted">Nothing meets the cut-off</td></tr>
     {% endif %}
     </tbody>
   </table>

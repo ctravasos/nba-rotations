@@ -5,7 +5,8 @@ SEASONS = list(range(CURRENT_SEASON - 5, CURRENT_SEASON + 1))  # current + prior
 IGNORE_TO_FIRST_SECS = 120  # timeouts in the first 2:00 of a quarter aren't Timeout 1 / 2
 TO_WINDOW_SECS = 60     # subs within this much game clock before/after a timeout count as that timeout
 RECENT_GAMES = 10       # "last N games" window shown next to season rates
-MIN_RATE_SHOWN = 0.50   # cards need this rate season-wide AND over the L10 (past seasons: season only)
+MIN_RATE_SHOWN = 0.50   # cards need this in Season OR L10 ...
+MIN_RATE_FLOOR = 0.25   # ... and at least this in both (past seasons, no L10: Season >= MIN_RATE_SHOWN)
 MIN_MPG = 24            # Players tab only lists players averaging more than this
 
 
