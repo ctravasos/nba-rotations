@@ -38,6 +38,10 @@ SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/score
 CUP_FIRST_SEASON = 2024  # the In-Season Tournament / NBA Cup began in 2023-24
 
 
+class SeasonNotPublished(Exception):
+    """sportsdataverse hasn't released this season's files yet (early in a new season)."""
+
+
 def download(season: int, force: bool = False) -> None:
     RAW.mkdir(parents=True, exist_ok=True)
     for kind, url in SOURCES.items():
@@ -46,6 +50,8 @@ def download(season: int, force: bool = False) -> None:
             continue
         print(f"  downloading {dest.name} ...")
         resp = requests.get(url.format(season=season), timeout=300)
+        if resp.status_code == 404:
+            raise SeasonNotPublished(season)
         resp.raise_for_status()
         dest.write_bytes(resp.content)
 
@@ -225,10 +231,28 @@ def cup_games(season: int, force: bool = False) -> None:
     dest.write_text(json.dumps(sorted(ids)))
 
 
+def prune() -> None:
+    """Delete data for seasons that have rolled out of the SEASONS window."""
+    keep = {str(s) for s in SEASONS}
+    for folder in (RAW, PROCESSED):
+        for f in folder.glob("*_*.*") if folder.exists() else []:
+            season = f.stem.rsplit("_", 1)[-1]
+            if season.isdigit() and len(season) == 4 and season not in keep:
+                print(f"  removing {f.name} (outside the {len(SEASONS)}-season window)")
+                f.unlink()
+
+
 def update(all_seasons: bool = False, force: bool = False) -> None:
     seasons = SEASONS if all_seasons else [CURRENT_SEASON]
     for season in seasons:
-        # Current season changes daily; past seasons only need downloading once
-        download(season, force=force or season == CURRENT_SEASON)
+        try:
+            # Current season changes daily; past seasons only need downloading once
+            download(season, force=force or season == CURRENT_SEASON)
+        except SeasonNotPublished:
+            # Right after the rollover the new season's files may not exist yet; the site
+            # keeps showing the latest season that does (see stats.latest_season)
+            print(f"  {season - 1}-{str(season)[-2:]} data isn't published yet - skipping")
+            continue
         cup_games(season, force=force or season == CURRENT_SEASON)
         extract_season(season)
+    prune()

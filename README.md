@@ -3,8 +3,9 @@
 **Live site: [ctravasos.github.io/nba-rotations](https://ctravasos.github.io/nba-rotations/)**
 
 A static site that shows when every NBA player checks in and out of games. It tracks each quarter's
-two mandatory TV timeouts and the quarter breaks, for every team and player, across the current season
-and the prior five. It rebuilds automatically every morning from fresh play-by-play data.
+two mandatory TV timeouts and the quarter breaks, for every team and player, across the 5 most recent
+seasons, rolling over to the new season each September. It rebuilds automatically several times a day
+from fresh play-by-play data.
 
 ## Why
 
@@ -53,10 +54,10 @@ static site, vanilla JS/CSS, deployed with GitHub Actions to GitHub Pages on a d
 
 ```bash
 pip install -r requirements.txt
-python run.py update --all   # first run: downloads ~6 seasons of play-by-play (~150 MB)
+python run.py update --all   # first run: downloads the 5 most recent seasons (~125 MB)
 python run.py build          # renders the static site into site/
 python run.py serve          # preview at http://localhost:8000
 ```
 
 During the season, `python run.py update && python run.py build` refreshes the data. On GitHub,
-the Actions workflow does this every day at 14:00 UTC, on every push to `main`, and on demand.
+the Actions workflow does this four times a day, on every push to `main`, and on demand.

@@ -1,6 +1,19 @@
-# ESPN labels seasons by the year they end: 2027 = the 2026-27 season
-CURRENT_SEASON = 2027
-SEASONS = list(range(CURRENT_SEASON - 5, CURRENT_SEASON + 1))  # current + prior 5
+import os
+from datetime import date
+
+NUM_SEASONS = 5           # current season + the 4 before it
+SEASON_ROLLOVER_MONTH = 9  # the new season takes over on Sept 1 (preseason starts early October)
+
+
+def season_for(day: date) -> int:
+    """ESPN labels seasons by the year they end: 2027 = the 2026-27 season."""
+    return day.year + 1 if day.month >= SEASON_ROLLOVER_MONTH else day.year
+
+
+# Worked out from today's date so the site rolls over each year on its own.
+# NBA_SEASON pins it (e.g. NBA_SEASON=2026) for testing or rebuilding an old season.
+CURRENT_SEASON = int(os.environ.get("NBA_SEASON") or season_for(date.today()))
+SEASONS = list(range(CURRENT_SEASON - NUM_SEASONS + 1, CURRENT_SEASON + 1))
 
 IGNORE_TO_FIRST_SECS = 120  # timeouts in the first 2:00 of a quarter aren't Timeout 1 / 2
 TO_WINDOW_SECS = 60     # subs within this much game clock before/after a timeout count as that timeout

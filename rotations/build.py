@@ -8,7 +8,7 @@ import requests
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from . import stats
-from .config import CURRENT_SEASON, MIN_MPG, MIN_RATE_FLOOR, MIN_RATE_SHOWN, RECENT_GAMES, season_label
+from .config import MIN_MPG, MIN_RATE_FLOOR, MIN_RATE_SHOWN, RECENT_GAMES, season_label
 from .data import ROOT
 
 SITE = ROOT / "site"
@@ -18,6 +18,9 @@ EASTERN = ZoneInfo("America/New_York")  # NBA game dates are Eastern
 env = Environment(loader=FileSystemLoader(ROOT / "templates"), autoescape=select_autoescape(),
                   trim_blocks=True, lstrip_blocks=True)
 env.filters["pct"] = lambda x: f"{x * 100:.0f}%" if x else ""
+# The current season is the newest one with data (see stats.latest_season)
+CURRENT_SEASON = stats.latest_season() if stats.available_seasons() else None
+
 env.globals.update(
     # URL prefix when hosted in a subfolder, e.g. "/nba-rotations" on GitHub Pages
     base=os.environ.get("SITE_BASE", "").rstrip("/"),

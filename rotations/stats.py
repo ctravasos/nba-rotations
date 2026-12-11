@@ -5,7 +5,7 @@ from functools import lru_cache
 
 import pandas as pd
 
-from .config import CURRENT_SEASON, RECENT_GAMES, SEASONS
+from .config import RECENT_GAMES, SEASONS
 from .data import PLAY_IN, PLAYOFFS, PROCESSED, RAW, REGULAR_SEASON
 
 PHASES = ["start", "pre1", "to1", "mid", "to2", "post"]
@@ -110,6 +110,16 @@ def available_seasons() -> list[int]:
     return [s for s in SEASONS if (PROCESSED / f"slots_{s}.parquet").exists()]
 
 
+def latest_season() -> int:
+    """The season the site treats as current: the newest one with data. Normally that's
+    config.CURRENT_SEASON; right after the Sept 1 rollover, before the new season's files
+    exist, it's still the season that just ended."""
+    seasons = available_seasons()
+    if not seasons:
+        raise SystemExit("No season data found - run `python run.py update --all` first.")
+    return seasons[-1]
+
+
 def _rates(events: pd.DataFrame, gp: pd.Series, key: str, only: dict[str, set] | None = None) -> dict:
     """{player: {(period, phase): share of games}} for players listed in events[key].
     Counts games, not events, so a player is counted at most once per game and phase.
@@ -131,7 +141,7 @@ def _team_game_order(ev: pd.DataFrame) -> list:
 def _active(season: int, roster: pd.DataFrame, game_ids: list) -> set:
     """Players to list. Current season: only those who played in one of the team's last 10
     games (drops injured, traded and out-of-rotation players). Past seasons: everyone."""
-    if season != CURRENT_SEASON:
+    if season != latest_season():
         return set(roster.player_id)
     return set(roster.loc[roster.game_id.isin(game_ids[-RECENT_GAMES:]), "player_id"])
 
