@@ -80,7 +80,7 @@ def _read(season: int) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         for c in cols:
             df[c] = df[c].replace(ABBR)
     teams["abbr"] = teams.team_abbreviation.replace(ABBR)
-    teams = teams[teams.abbr.isin(regular.team.replace(ABBR))]
+    teams = teams[teams.abbr.isin(slots.team)]  # after the exhibition filter
     return slots, players, teams
 
 

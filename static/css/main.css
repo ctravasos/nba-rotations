@@ -17,7 +17,7 @@
   --fs-lg: 18px;
   --fs-xl: 24px;
   --radius: 6px;
-  --font: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+  --font: Arial, Helvetica, sans-serif;
 }
 
 * { box-sizing: border-box; }
