@@ -247,3 +247,12 @@ th.to-col { color: #fff; font-weight: 700; }
 .mini td.num + td.num { padding-left: 12px; }
 .mini tr.diff-row td.num { white-space: nowrap; }
 .nav-logo img { width: 24px; height: 24px; display: block; }
+
+/* NBA | WNBA switch on the Teams and Players pages */
+.league-tabs { display: inline-flex; gap: 4px; margin: 0 0 12px; padding: 4px; background: var(--surface);
+  border: 1px solid var(--surface-2); border-radius: 999px; }
+.league-tab { padding: 6px 18px; border-radius: 999px; color: var(--text-secondary); font-weight: 700; }
+.league-tab:hover { color: #fff; text-decoration: none; background: var(--surface-hover); }
+.league-tab.active { background: #E8EAED; color: #000; }
+.game-league { font-size: var(--fs-xs); font-weight: 700; letter-spacing: .06em; color: var(--text-secondary);
+  border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px; margin-left: 8px; }

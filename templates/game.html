@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% from "_macros.html" import slot_card, phase_header, rate_cell %}
-{% block title %}{{ away.abbr }} @ {{ home.abbr }} — NBA Sub Patterns{% endblock %}
+{% from "_macros.html" import slot_card, phase_header, rate_cell with context %}
+{% block title %}{{ lg.name }}: {{ away.abbr }} @ {{ home.abbr }} — NBA Sub Patterns{% endblock %}
 {% block content %}
 <div class="page-header matchup-header">
   {% for side, t in (('away', away), ('home', home)) %}
-  <a class="matchup-team matchup-{{ side }}" href="{{ base }}/teams/{{ t.abbr }}/" style="--team-c: {{ t.color or 'var(--surface)' }}">
+  <a class="matchup-team matchup-{{ side }}" href="{{ base }}{{ lg.prefix }}/teams/{{ t.abbr }}/" style="--team-c: {{ t.color or 'var(--surface)' }}">
     {% if t.logo %}<img class="team-logo" src="{{ t.logo }}" alt="">{% endif %}
     <div>
       <h1>{{ t.name }}</h1>
@@ -41,37 +41,37 @@
 {% for window in ('season', 'recent') %}
 <div class="table-wrap" data-panel="keymap" data-name="{{ window }}" {{ 'hidden' if window != 'season' }}>
 <table class="stat-table rotmap keymap">
-  <thead>{{ phase_header(COLUMNS) }}</thead>
+  <thead>{{ phase_header(L.columns) }}</thead>
   <tbody>
   {% for p in key_players %}
     {% set rin = p[window ~ '_in'] %}
     {% set rout = p[window ~ '_out'] %}
     <tr data-pid="{{ p.player_id }}" hidden>
       <td class="sticky-col player-cell">
-        <a href="{{ base }}/players/{{ p.player_id }}/">{{ p.name }}</a>
+        <a href="{{ base }}{{ lg.prefix }}/players/{{ p.player_id }}/">{{ p.name }}</a>
         <span class="muted">{{ p.team }} · {{ '%.1f'|format(p.ppg) }} PPG · {{ p.gp if window == 'season' else p.gp_recent|int }} GP · {{ '%.1f'|format(p.mpg) }} MPG</span>
       </td>
-      {% for q, ph in COLUMNS %}
-        {{ rate_cell(rin.get((q, ph), 0), rout.get((q, ph), 0), loop.first or COLUMNS[loop.index0 - 1][0] != q, is_slot(q, ph)) }}
+      {% for q, ph in L.columns %}
+        {{ rate_cell(rin.get((q, ph), 0), rout.get((q, ph), 0), loop.first or L.columns[loop.index0 - 1][0] != q, L.is_slot(q, ph)) }}
       {% endfor %}
     </tr>
   {% endfor %}
-    <tr class="keymap-empty"><td colspan="{{ COLUMNS|length + 1 }}" class="muted">No players selected — use “Select players” above.</td></tr>
+    <tr class="keymap-empty"><td colspan="{{ L.columns|length + 1 }}" class="muted">No players selected — use “Select players” above.</td></tr>
   </tbody>
 </table>
 </div>
 {% endfor %}
 
 <h2>Timeouts &amp; breaks</h2>
-{% for i in range(SLOTS|length) %}
-<div class="matchup-slot {{ 'break-row' if SLOTS[i].is_break }}">{{ SLOTS[i].label }}</div>
+{% for i in range(L.slots|length) %}
+<div class="matchup-slot {{ 'break-row' if L.slots[i].is_break }}">{{ L.slots[i].label }}</div>
 <div class="matchup-row">
   {{ slot_card(away_cards[i], true, away.abbr, away.color, home.abbr) }}
   {{ slot_card(home_cards[i], true, home.abbr, home.color, away.abbr) }}
 </div>
 {% endfor %}
 <h2>Notes</h2>
-<p class="hint notes">{{ season_label(CURRENT_SEASON) }} season rates for each team at every timeout and quarter break.
+<p class="hint notes">{{ lg.season_label(lg.current) }} season rates for each team at every timeout and quarter break.
   % = share of games the player played. <b>L{{ RECENT_GAMES }}</b> = each player's last {{ RECENT_GAMES }} games played (games they missed are skipped); players are listed at {{ MIN_RATE_SHOWN|pct }}+ in Season or L{{ RECENT_GAMES }}, with at least {{ MIN_RATE_FLOOR|pct }} in both. Players who haven't played in any of the team's last {{ RECENT_GAMES }} games are hidden.
   Timeouts in the first 2:00 of a quarter are ignored; timeouts include subs within 1:00 of game clock before/after; breaks only the break itself. <b>vs OPP</b> = all games this season against tonight's opponent. <b>Playoffs/Cup</b> = playoff, play-in and NBA Cup games (– = none yet with this team). <b>2PM/3PM</b> = made 2s / made 3s per game. <b>The Diff</b> = listed players coming in minus going out (PPG and 2PM/3PM).</p>
 {% endblock %}

@@ -1,17 +1,17 @@
 {% extends "base.html" %}
-{% from "_macros.html" import season_picker, phase_header, rate_cell, slot_card %}
-{% block title %}{{ t.name }} {{ season_label(season) }} — NBA Sub Patterns{% endblock %}
+{% from "_macros.html" import season_picker, phase_header, rate_cell, slot_card with context %}
+{% block title %}{{ t.name }} {{ lg.season_label(season) }} — NBA Sub Patterns{% endblock %}
 {% block content %}
 <div class="page-header" style="--team-c: {{ t.color or 'var(--surface)' }}">
   {% if t.logo %}<img class="team-logo" src="{{ t.logo }}" alt="">{% endif %}
   <div>
     <h1>{{ t.name }}</h1>
-    <div class="sub">{{ season_label(season) }} regular season · {{ t.games }} games</div>
+    <div class="sub">{{ lg.name }} · {{ lg.season_label(season) }} regular season · {{ t.games }} games</div>
   </div>
-  {{ season_picker(seasons, season, '/teams/' ~ t.abbr ~ '/') }}
+  {{ season_picker(lg, season, '/teams/' ~ t.abbr ~ '/', team_seasons) }}
 </div>
 
-{% set show_recent = season == CURRENT_SEASON %}
+{% set show_recent = season == lg.current %}
 <h2>Timeout & quarter-break subs</h2>
 <div class="card-grid">
   {% for c in t.cards %}
@@ -20,7 +20,7 @@
 </div>
 
 <h2>Rotation map</h2>
-<p class="hint">Every sub falls in one phase of the quarter: <b>Break</b> / <b>Halftime</b> (lineup change before the quarter), <b>Before Timeout 1</b>, <b>Timeout 1</b>, <b>Between Timeouts</b>, <b>Timeout 2</b>, <b>After Timeout 2</b>. Cells show how often the player checks in ▲ / out ▼ in that phase. Highlighted columns are the tracked timeouts and breaks.</p>
+<p class="hint">Every sub falls in one phase of the quarter: <b>Break</b> / <b>Halftime</b> (lineup change before the quarter), {% for ph in L.phases[1:] %}<b>{{ L.labels[ph] }}</b>{{ ', ' if not loop.last }}{% endfor %}. Cells show how often the player checks in ▲ / out ▼ in that phase. Highlighted columns are the tracked timeouts and breaks.</p>
 {% if show_recent %}
 <div class="pill-group toggle" data-toggle="rotmap">
   <button class="pill active" data-show="season">Season</button>
@@ -30,18 +30,18 @@
 {% for window in (('season', 'recent') if show_recent else ('season',)) %}
 <div class="table-wrap" data-panel="rotmap" data-name="{{ window }}" {{ 'hidden' if window != 'season' }}>
 <table class="stat-table rotmap">
-  <thead>{{ phase_header(COLUMNS) }}</thead>
+  <thead>{{ phase_header(L.columns) }}</thead>
   <tbody>
   {% for p in t.players if (p.gp if window == 'season' else p.gp_recent) > 0 %}
     {% set rin = t.rates[window]['in'].get(p.player_id, {}) %}
     {% set rout = t.rates[window]['out'].get(p.player_id, {}) %}
     <tr>
       <td class="sticky-col player-cell">
-        <a href="{{ base }}/players/{{ p.player_id }}/">{{ p.name }}</a>
+        <a href="{{ base }}{{ lg.prefix }}/players/{{ p.player_id }}/">{{ p.name }}</a>
         <span class="muted">{{ p.pos }} · {{ p.gp if window == 'season' else p.gp_recent|int }} GP · {{ p.gs }} GS · {{ '%.1f'|format(p.mpg) }} MPG</span>
       </td>
-      {% for q, ph in COLUMNS %}
-        {{ rate_cell(rin.get((q, ph), 0), rout.get((q, ph), 0), loop.first or COLUMNS[loop.index0 - 1][0] != q, is_slot(q, ph)) }}
+      {% for q, ph in L.columns %}
+        {{ rate_cell(rin.get((q, ph), 0), rout.get((q, ph), 0), loop.first or L.columns[loop.index0 - 1][0] != q, L.is_slot(q, ph)) }}
       {% endfor %}
     </tr>
   {% endfor %}
@@ -57,15 +57,15 @@
   <thead>
     <tr>
       <th class="sticky-col">Game</th>
-      {% for s in SLOTS %}<th class="{{ 'q-start' if loop.first or SLOTS[loop.index0 - 1].period != s.period }}"><span class="th-top">{{ s.top }}</span>{{ s.bottom }}</th>{% endfor %}
+      {% for s in L.slots %}<th class="{{ 'q-start' if loop.first or L.slots[loop.index0 - 1].period != s.period }}"><span class="th-top">{{ s.top }}</span>{{ s.bottom }}</th>{% endfor %}
     </tr>
   </thead>
   <tbody>
   {% for g in t.log %}
     <tr>
-      <td class="sticky-col nowrap">{{ g.date[5:] }} {{ 'vs' if g.home else '@' }} <a href="{{ base }}/teams/{{ g.opp }}/{{ season_path(season) }}">{{ g.opp }}</a></td>
+      <td class="sticky-col nowrap">{{ g.date[5:] }} {{ 'vs' if g.home else '@' }} <a href="{{ base }}{{ lg.prefix }}/teams/{{ g.opp }}/{{ lg.season_path(season) }}">{{ g.opp }}</a></td>
       {% for c in g.cells %}
-      <td class="{{ 'q-start' if loop.first or SLOTS[loop.index0 - 1].period != SLOTS[loop.index0].period }} log-cell">
+      <td class="{{ 'q-start' if loop.first or L.slots[loop.index0 - 1].period != L.slots[loop.index0].period }} log-cell">
         {% if c %}
           {% if c.clock %}<span class="clock">{{ c.clock }}</span>{% endif %}
           {% for n in c.ins %}<span class="r-in-text">+{{ n }}</span>{% endfor %}

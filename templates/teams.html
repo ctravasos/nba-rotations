@@ -1,10 +1,12 @@
 {% extends "base.html" %}
-{% block title %}Teams — NBA Sub Patterns{% endblock %}
+{% from "_macros.html" import league_tabs with context %}
+{% block title %}{{ lg.name }} Teams — NBA Sub Patterns{% endblock %}
 {% block content %}
-<div class="page-header"><div><h1>Teams</h1><div class="sub">{{ season_label(CURRENT_SEASON) }}</div></div></div>
+{{ league_tabs("teams") }}
+<div class="page-header"><div><h1>{{ lg.name }} Teams</h1><div class="sub">{{ lg.season_label(lg.current) }}</div></div></div>
 <div class="team-grid">
   {% for t in teams %}
-  <a class="team-tile" href="{{ base }}/teams/{{ t.abbr }}/" style="--team-c: #{{ t.team_color or '292F39' }}">
+  <a class="team-tile" href="{{ base }}{{ lg.prefix }}/teams/{{ t.abbr }}/" style="--team-c: #{{ t.team_color or '292F39' }}">
     {% if t.team_logo %}<img src="{{ t.team_logo }}" alt="">{% endif %}
     <span>{{ t.team_display_name }}</span>
   </a>

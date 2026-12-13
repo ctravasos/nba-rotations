@@ -1,7 +1,7 @@
-{% macro season_picker(seasons, current, path) -%}
+{% macro season_picker(lg, current, path, seasons=None) -%}
 <div class="pill-group">
-  {% for s in seasons|reverse %}
-  <a class="pill {{ 'active' if s == current }}" href="{{ base }}{{ path }}{{ season_path(s) }}">{{ season_label(s) }}</a>
+  {% for s in (seasons or lg.seasons)|reverse %}
+  <a class="pill {{ 'active' if s == current }}" href="{{ base }}{{ lg.prefix }}{{ path }}{{ lg.season_path(s) }}">{{ lg.season_label(s) }}</a>
   {% endfor %}
 </div>
 {%- endmacro %}
@@ -16,7 +16,7 @@
 <tr>
   <th class="sticky-col">{{ first }}</th>
   {% for q, ph in columns %}
-  <th class="wrap {{ 'q-start' if loop.first or columns[loop.index0 - 1][0] != q }} {{ 'to-col' if is_slot(q, ph) }}">{{ column_label(q, ph) }}</th>
+  <th class="wrap {{ 'q-start' if loop.first or columns[loop.index0 - 1][0] != q }} {{ 'to-col' if L.is_slot(q, ph) }}">{{ L.column_label(q, ph) }}</th>
   {% endfor %}
 </tr>
 {%- endmacro %}
@@ -46,7 +46,7 @@
       {% set ns.any = true %}
       <tr>
         <td class="dir dir-{{ kind }}">{{ '▲' if kind == 'in' else '▼' }}</td>
-        <td class="name"><a href="{{ base }}/players/{{ r.id }}/">{{ r.name }}</a></td>
+        <td class="name"><a href="{{ base }}{{ lg.prefix }}/players/{{ r.id }}/">{{ r.name }}</a></td>
         <td class="num">{{ '%.1f'|format(r.ppg) }}</td>
         <td class="num">{{ r.two_three or '–' }}</td>
         <td class="rate" style="{{ heat(r.rate, kind) }}">{{ r.rate|pct }}<span class="frac">{{ r.n }}/{{ r.gp }}</span></td>
@@ -74,5 +74,14 @@
     {% endif %}
     </tbody>
   </table>
+</div>
+{%- endmacro %}
+
+{% macro league_tabs(page) -%}
+{# NBA | WNBA switch for the Teams and Players pages; NBA is the default #}
+<div class="league-tabs">
+  {% for sl in site_leagues %}
+  <a class="league-tab {{ 'active' if sl.key == lg.key }}" href="{{ base }}{{ sl.prefix }}/{{ page }}/">{{ sl.name }}</a>
+  {% endfor %}
 </div>
 {%- endmacro %}

@@ -1,55 +1,74 @@
 """Turn extracted phase events into per-team / per-player rates for the site."""
 import json
 from collections import Counter
+from dataclasses import dataclass
 from functools import lru_cache
 
 import pandas as pd
 
-from .config import RECENT_GAMES, SEASONS
-from .data import PLAY_IN, PLAYOFFS, PROCESSED, RAW, REGULAR_SEASON
+from .config import RECENT_GAMES, League
+from .data import PLAY_IN, PLAYOFFS, REGULAR_SEASON, processed_dir, raw_dir
 
-PHASES = ["start", "pre1", "to1", "mid", "to2", "post"]
 PHASE_LABELS = {"start": "Start", "pre1": "Before Timeout 1", "to1": "Timeout 1",
                 "mid": "Between Timeouts", "to2": "Timeout 2", "post": "After Timeout 2"}
-
-# Rotation map columns. 1Q start is just the starters.
-COLUMNS = [(1, p) for p in PHASES[1:]] + [(q, p) for q in (2, 3, 4) for p in PHASES]
-
-
-def column_label(period: int, phase: str) -> str:
-    if phase == "start":
-        return "Halftime" if period == 3 else "Break"
-    return PHASE_LABELS[phase]
 
 
 def ordinal(n: int) -> str:
     return {1: "1st", 2: "2nd", 3: "3rd"}.get(n, f"{n}th")
 
 
-def quarter_label(period: int, phase: str) -> str:
+@dataclass(frozen=True)
+class Layout:
+    """Which phases, rotation-map columns and card slots a league has. The WNBA tracks one
+    timeout per quarter, so after Timeout 1 it has a single "After Timeout 1" phase."""
+    phases: tuple
+    labels: dict
+    columns: tuple
+    slots: tuple
+
+    @property
+    def slot_keys(self) -> list:
+        return [(s["period"], s["phase"]) for s in self.slots]
+
+    def column_label(self, period: int, phase: str) -> str:
+        if phase == "start":
+            return "Halftime" if period == 3 else "Break"
+        return self.labels[phase]
+
+    def is_slot(self, period: int, phase: str) -> bool:
+        return (period, phase) in self.slot_keys
+
+
+def _quarter_label(period: int, phase: str) -> str:
     """Top line of a slot: "1st Quarter", or "1st/2nd Quarter" for a break."""
     if phase == "start":
         return f"{ordinal(period - 1)}/{ordinal(period)} Quarter"
     return f"{ordinal(period)} Quarter"
 
 
-def slot_label(period: int, phase: str) -> str:
-    if phase == "start":
-        return f"{quarter_label(period, phase)} Break"
-    return f"{quarter_label(period, phase)} – {PHASE_LABELS[phase]}"
-
-
-# The sub windows tracked on cards, the Players table and game logs, in game order.
-# The 1Q/2Q and 3Q/4Q breaks are logged as the start of 2Q / 4Q.
-SLOTS = [{"period": q, "phase": p, "label": slot_label(q, p), "is_break": p == "start",
-          # two-line form for narrow table headers
-          "top": quarter_label(q, p), "bottom": "Break" if p == "start" else PHASE_LABELS[p]}
-         for q, p in [(1, "to1"), (1, "to2"), (2, "start"), (2, "to1"), (2, "to2"),
-                      (3, "to1"), (3, "to2"), (4, "start"), (4, "to1"), (4, "to2")]]
-SLOT_KEYS = [(s["period"], s["phase"]) for s in SLOTS]
-
-# ESPN -> standard NBA abbreviations
-ABBR = {"GS": "GSW", "NY": "NYK", "SA": "SAS", "NO": "NOP", "UTAH": "UTA", "WSH": "WAS"}
+@lru_cache(maxsize=None)
+def layout(lg: League) -> Layout:
+    if lg.timeouts == 2:
+        phases = ("start", "pre1", "to1", "mid", "to2", "post")
+        labels = PHASE_LABELS
+        tos = ("to1", "to2")
+    else:  # one tracked timeout: everything after it is one phase ("mid" in the data)
+        phases = ("start", "pre1", "to1", "mid")
+        labels = {**PHASE_LABELS, "mid": "After Timeout 1"}
+        tos = ("to1",)
+    # Rotation map columns. 1Q start is just the starters.
+    columns = tuple((1, ph) for ph in phases[1:]) + tuple((q, ph) for q in (2, 3, 4) for ph in phases)
+    # The sub windows tracked on cards, the Players table and game logs, in game order.
+    # The 1Q/2Q and 3Q/4Q breaks are logged as the start of 2Q / 4Q.
+    order = ([(1, t) for t in tos] + [(2, "start")] + [(2, t) for t in tos] + [(3, t) for t in tos]
+             + [(4, "start")] + [(4, t) for t in tos])
+    slots = tuple({"period": q, "phase": ph, "is_break": ph == "start",
+                   "label": (f"{_quarter_label(q, ph)} Break" if ph == "start"
+                             else f"{_quarter_label(q, ph)} – {labels[ph]}"),
+                   # two-line form for narrow table headers
+                   "top": _quarter_label(q, ph), "bottom": "Break" if ph == "start" else labels[ph]}
+                  for q, ph in order)
+    return Layout(phases, labels, columns, slots)
 
 
 def two_three(fgm: float, fg3m: float, gp: int) -> str | None:
@@ -65,11 +84,13 @@ def short_name(name: str) -> str:
 
 
 @lru_cache(maxsize=None)
-def _read(season: int) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def _read(lg: League, season: int) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Every game of the season (regular, play-in, playoffs), All-Star exhibitions removed."""
-    slots = pd.read_parquet(PROCESSED / f"slots_{season}.parquet")
-    players = pd.read_parquet(PROCESSED / f"players_{season}.parquet")
-    teams = pd.read_parquet(PROCESSED / f"teams_{season}.parquet")
+    folder = processed_dir(lg)
+    slots = pd.read_parquet(folder / f"slots_{season}.parquet")
+    players = pd.read_parquet(folder / f"players_{season}.parquet")
+    teams = pd.read_parquet(folder / f"teams_{season}.parquet")
+    abbr = dict(lg.abbr)
     # All-Star / Rising Stars games are logged as regular season under one-off team codes
     regular = slots[slots.season_type == REGULAR_SEASON]
     team_games = regular.groupby("team").game_id.nunique()
@@ -78,46 +99,44 @@ def _read(season: int) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     players = players[players.game_id.isin(slots.game_id)].copy()
     for df, cols in ((slots, ["team", "opp"]), (players, ["team"])):
         for c in cols:
-            df[c] = df[c].replace(ABBR)
-    teams["abbr"] = teams.team_abbreviation.replace(ABBR)
+            df[c] = df[c].replace(abbr)
+    teams["abbr"] = teams.team_abbreviation.replace(abbr)
     teams = teams[teams.abbr.isin(slots.team)]  # after the exhibition filter
     return slots, players, teams
 
 
 @lru_cache(maxsize=None)
-def load(season: int) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Regular season only (NBA Cup games included, as they count in the standings)."""
-    slots, players, teams = _read(season)
+def load(lg: League, season: int) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Regular season only (cup games included, as they count in the standings)."""
+    slots, players, teams = _read(lg, season)
     slots = slots[slots.season_type == REGULAR_SEASON]
     return slots, players[players.game_id.isin(slots.game_id)], teams
 
 
-def cup_ids(season: int) -> set[int]:
-    path = RAW / f"cup_{season}.json"
+def cup_ids(lg: League, season: int) -> set[int]:
+    path = raw_dir(lg) / f"cup_{season}.json"
     return set(json.loads(path.read_text())) if path.exists() else set()
 
 
 @lru_cache(maxsize=None)
-def load_big(season: int) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """High-leverage games: playoffs, play-in and NBA Cup (group play through the final)."""
-    slots, players, _ = _read(season)
-    big = slots.season_type.isin([PLAYOFFS, PLAY_IN]) | slots.game_id.isin(cup_ids(season))
+def load_big(lg: League, season: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """High-leverage games: playoffs, play-in and the in-season cup (NBA Cup / Commissioner's Cup)."""
+    slots, players, _ = _read(lg, season)
+    big = slots.season_type.isin([PLAYOFFS, PLAY_IN]) | slots.game_id.isin(cup_ids(lg, season))
     slots = slots[big]
     return slots, players[players.game_id.isin(slots.game_id)]
 
 
-def available_seasons() -> list[int]:
-    return [s for s in SEASONS if (PROCESSED / f"slots_{s}.parquet").exists()]
+def available_seasons(lg: League) -> list[int]:
+    return [s for s in lg.seasons if (processed_dir(lg) / f"slots_{s}.parquet").exists()]
 
 
-def latest_season() -> int:
+def latest_season(lg: League) -> int | None:
     """The season the site treats as current: the newest one with data. Normally that's
-    config.CURRENT_SEASON; right after the Sept 1 rollover, before the new season's files
-    exist, it's still the season that just ended."""
-    seasons = available_seasons()
-    if not seasons:
-        raise SystemExit("No season data found - run `python run.py update --all` first.")
-    return seasons[-1]
+    lg.current_season; right after the rollover, before the new season's files exist, it's
+    still the season that just ended. None if the league has no data yet."""
+    seasons = available_seasons(lg)
+    return seasons[-1] if seasons else None
 
 
 def _rates(events: pd.DataFrame, gp: pd.Series, key: str, only: dict[str, set] | None = None) -> dict:
@@ -138,21 +157,21 @@ def _team_game_order(ev: pd.DataFrame) -> list:
     return sorted(ev.game_id.unique(), key=lambda g: ev.loc[ev.game_id == g, "game_date"].iloc[0])
 
 
-def _active(season: int, roster: pd.DataFrame, game_ids: list) -> set:
+def _active(lg: League, season: int, roster: pd.DataFrame, game_ids: list) -> set:
     """Players to list. Current season: only those who played in one of the team's last 10
     games (drops injured, traded and out-of-rotation players). Past seasons: everyone."""
-    if season != latest_season():
+    if season != latest_season(lg):
         return set(roster.player_id)
     return set(roster.loc[roster.game_id.isin(game_ids[-RECENT_GAMES:]), "player_id"])
 
 
 @lru_cache(maxsize=None)  # team pages and game pages share these
-def team_season(season: int, abbr: str) -> dict:
-    slots, players, teams = load(season)
+def team_season(lg: League, season: int, abbr: str) -> dict:
+    slots, players, teams = load(lg, season)
     ev = slots[slots.team == abbr]
     roster = players[players.team == abbr]
     game_ids = _team_game_order(ev)
-    active = _active(season, roster, game_ids)
+    active = _active(lg, season, roster, game_ids)
     # L10 = each player's own last 10 games played, skipping games they missed
     order = {gid: i for i, gid in enumerate(game_ids)}
     last_played = (roster.assign(order=roster.game_id.map(order)).sort_values("order")
@@ -166,7 +185,7 @@ def team_season(season: int, abbr: str) -> dict:
     info["gp_recent"] = pd.Series({pid: len(g) for pid, g in last_played.items()}).reindex(info.index)
     info = info.sort_values(["gs", "mpg"], ascending=False)
 
-    big_slots, big_players = load_big(season)
+    big_slots, big_players = load_big(lg, season)
     big_ev = big_slots[big_slots.team == abbr]
     info["gp_big"] = (big_players[big_players.team == abbr].groupby("player_id").game_id.nunique()
                       .reindex(info.index).fillna(0).astype(int))
@@ -184,7 +203,7 @@ def team_season(season: int, abbr: str) -> dict:
 
     # Slot cards: who comes in / goes out at each timeout and quarter break
     cards = []
-    for slot in SLOTS:
+    for slot in layout(lg).slots:
         period, phase = slot["period"], slot["phase"]
         rows = ev[(ev.period == period) & (ev.phase == phase)]
         # Every timeout gets a row even with no subs; breaks only have rows when someone subbed
@@ -223,7 +242,7 @@ def team_season(season: int, abbr: str) -> dict:
     for gid in reversed(game_ids):
         g = ev[ev.game_id == gid].iloc[0]
         cells = []
-        for slot in SLOTS:
+        for slot in layout(lg).slots:
             key = (gid, slot["period"], slot["phase"])
             if key in by_game.index:
                 r = by_game.loc[key]
@@ -255,13 +274,14 @@ def _fmt_clock(secs: float) -> str:
     return f"{secs // 60}:{secs % 60:02d}"
 
 
-def all_players(season: int) -> list[dict]:
+def all_players(lg: League, season: int) -> list[dict]:
     """One row per player-team with in/out rates at each slot (for the Players table)."""
-    slots, players, _ = load(season)
+    slots, players, _ = load(lg, season)
+    slot_keys = layout(lg).slot_keys
     rows = []
     for abbr, roster in players.groupby("team"):
         ev = slots[slots.team == abbr]
-        active = _active(season, roster, _team_game_order(ev))
+        active = _active(lg, season, roster, _team_game_order(ev))
         roster = roster[roster.player_id.isin(active)]
         gp = roster.groupby("player_id").game_id.nunique()
         ins, outs = _rates(ev, gp, "ins"), _rates(ev, gp, "outs")
@@ -272,17 +292,17 @@ def all_players(season: int) -> list[dict]:
             rows.append({"id": pid, "name": r["name"], "team": abbr, "gp": int(gp[pid]),
                          "gs": int(r.gs), "mpg": r.mpg, "ppg": r.ppg,
                          "two_three": two_three(r.fgm, r.fg3m, gp[pid]),
-                         "ins": [ins.get(pid, {}).get(c, 0) for c in SLOT_KEYS],
-                         "outs": [outs.get(pid, {}).get(c, 0) for c in SLOT_KEYS]})
+                         "ins": [ins.get(pid, {}).get(c, 0) for c in slot_keys],
+                         "outs": [outs.get(pid, {}).get(c, 0) for c in slot_keys]})
     return sorted(rows, key=lambda r: -r["mpg"] * r["gp"])
 
 
-def player_history(player_id: str) -> dict | None:
+def player_history(lg: League, player_id: str) -> dict | None:
     """Every season/team stint for one player with full phase rates."""
     stints = []
     meta = None
-    for season in reversed(available_seasons()):
-        slots, players, _ = load(season)
+    for season in reversed(available_seasons(lg)):
+        slots, players, _ = load(lg, season)
         mine = players[players.player_id == player_id]
         for abbr, games in mine.groupby("team"):
             if meta is None:  # seasons run newest first, so this is the latest info
@@ -315,10 +335,10 @@ def key_players(*team_stats: dict) -> list[dict]:
     return sorted(rows, key=lambda p: -p["ppg"])
 
 
-def vs_opponent_cards(t: dict, season: int, opp: str) -> list[dict]:
+def vs_opponent_cards(lg: League, t: dict, season: int, opp: str) -> list[dict]:
     """Copy of a team's slot cards with each row's rate in this season's games against `opp`
     (all game types). Used for the "vs OPP" column on game pages."""
-    slots, players, _ = _read(season)
+    slots, players, _ = _read(lg, season)
     ev = slots[(slots.team == t["abbr"]) & (slots.opp == opp)]
     games = players[(players.team == t["abbr"]) & players.game_id.isin(ev.game_id)]
     gp = games.groupby("player_id").game_id.nunique()

@@ -22,6 +22,14 @@
 
   <h2>Data</h2>
   <p>ESPN play-by-play via the <a href="https://github.com/sportsdataverse/sportsdataverse-data">sportsdataverse</a>
-    daily releases. The site keeps the {{ seasons|length }} most recent seasons and rolls over to the new season on its own each September.</p>
+    daily releases. The site keeps the {{ lg.seasons|length }} most recent seasons of each league and rolls
+    over on its own: NBA each September, WNBA each April.</p>
+
+  <h2>WNBA</h2>
+  <p>Same data and calculations, with two differences. WNBA quarters are 10 minutes, so the
+    "first 2:00" rule ignores timeouts with more than 8:00 left. And the WNBA has one mandatory media
+    timeout per quarter instead of two, so it tracks <b>Timeout 1</b> only: each quarter's phases are
+    Break, Before Timeout 1, Timeout 1 and After Timeout 1. The Playoffs/Cup column uses the
+    Commissioner's Cup.</p>
 </div>
 {% endblock %}

@@ -1,13 +1,14 @@
 {% extends "base.html" %}
-{% from "_macros.html" import season_picker %}
-{% block title %}Players {{ season_label(season) }} — NBA Sub Patterns{% endblock %}
+{% from "_macros.html" import season_picker, league_tabs with context %}
+{% block title %}{{ lg.name }} Players {{ lg.season_label(season) }} — NBA Sub Patterns{% endblock %}
 {% block content %}
+{{ league_tabs("players") }}
 <div class="page-header">
   <div>
-    <h1>Players</h1>
-    <div class="sub">{{ season_label(season) }} regular season · players averaging {{ MIN_MPG }}+ MPG{% if season == CURRENT_SEASON %} who played in one of their team's last {{ RECENT_GAMES }} games{% endif %} · check-in / check-out rates at timeouts and quarter breaks</div>
+    <h1>{{ lg.name }} Players</h1>
+    <div class="sub">{{ lg.season_label(season) }} regular season · players averaging {{ lg.min_mpg }}+ MPG{% if season == lg.current %} who played in one of their team's last {{ RECENT_GAMES }} games{% endif %} · check-in / check-out rates at timeouts and quarter breaks</div>
   </div>
-  {{ season_picker(seasons, season, '/players/') }}
+  {{ season_picker(lg, season, '/players/') }}
 </div>
 
 <div class="filters">
@@ -32,21 +33,21 @@
       <th data-sort="num">MPG</th>
       <th data-sort="num">PPG</th>
       <th data-sort="num" title="Made 2s / made 3s per game">2PM/3PM</th>
-      {% for s in SLOTS %}<th data-sort="num" title="{{ s.label }}" class="{{ 'q-start' if loop.first or SLOTS[loop.index0 - 1].period != s.period }}"><span class="th-top">{{ s.top }}</span>{{ s.bottom }}</th>{% endfor %}
+      {% for s in L.slots %}<th data-sort="num" title="{{ s.label }}" class="{{ 'q-start' if loop.first or L.slots[loop.index0 - 1].period != s.period }}"><span class="th-top">{{ s.top }}</span>{{ s.bottom }}</th>{% endfor %}
     </tr>
   </thead>
   <tbody>
   {% for p in players %}
     <tr data-gp="{{ p.gp }}">
-      <td class="sticky-col"><a href="{{ base }}/players/{{ p.id }}/">{{ p.name }}</a></td>
-      <td><a href="{{ base }}/teams/{{ p.team }}/{{ season_path(season) }}">{{ p.team }}</a></td>
+      <td class="sticky-col"><a href="{{ base }}{{ lg.prefix }}/players/{{ p.id }}/">{{ p.name }}</a></td>
+      <td><a href="{{ base }}{{ lg.prefix }}/teams/{{ p.team }}/{{ lg.season_path(season) }}">{{ p.team }}</a></td>
       <td>{{ p.gp }}</td>
       <td>{{ p.gs }}</td>
       <td>{{ '%.1f'|format(p.mpg) }}</td>
       <td>{{ '%.1f'|format(p.ppg) }}</td>
       <td data-v="{{ p.two_three.split('/')[0] if p.two_three else 0 }}">{{ p.two_three or '–' }}</td>
       {% for r in p[kind] %}
-      <td data-v="{{ r }}" class="{{ 'q-start' if loop.first or SLOTS[loop.index0 - 1].period != SLOTS[loop.index0].period }}" style="{{ heat(r, kind[:-1]) }}">{{ r|pct }}</td>
+      <td data-v="{{ r }}" class="{{ 'q-start' if loop.first or L.slots[loop.index0 - 1].period != L.slots[loop.index0].period }}" style="{{ heat(r, kind[:-1]) }}">{{ r|pct }}</td>
       {% endfor %}
     </tr>
   {% endfor %}

@@ -4,7 +4,8 @@
 NBA rules make the first two timeouts of every quarter the mandatory (TV) timeouts: if
 no team has called one by 6:59 (and a second by 2:59) the officials take it at the next
 dead ball and charge it to a team. ESPN logs those charged timeouts like any other, so
-"TO1" and "TO2" are simply the first two timeout stoppages in each quarter.
+"TO1" and "TO2" are simply the first two timeout stoppages in each quarter. The WNBA has one
+mandatory media timeout per quarter, so only TO1 is tracked there (League.timeouts).
 
 Only ~25% of mid-quarter subs happen at TO1/TO2 themselves, so each quarter is split into
 phases anchored on them and every substitution lands in exactly one:
@@ -18,38 +19,48 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-from .config import CURRENT_SEASON, IGNORE_TO_FIRST_SECS, SEASONS, TO_WINDOW_SECS
+from .config import IGNORE_TO_FIRST_SECS, LEAGUES, TO_WINDOW_SECS, League
 
 ROOT = Path(__file__).resolve().parent.parent
-RAW = ROOT / "data" / "raw"
-PROCESSED = ROOT / "data" / "processed"
+_RAW = ROOT / "data" / "raw"
+_PROCESSED = ROOT / "data" / "processed"
+
+
+def raw_dir(lg: League) -> Path:
+    # NBA keeps the original top-level folders; other leagues get a subfolder
+    return _RAW if lg.key == "nba" else _RAW / lg.key
+
+
+def processed_dir(lg: League) -> Path:
+    return _PROCESSED if lg.key == "nba" else _PROCESSED / lg.key
+
 
 RELEASES = "https://github.com/sportsdataverse/sportsdataverse-data/releases/download"
 SOURCES = {
-    "play_by_play": f"{RELEASES}/espn_nba_pbp/play_by_play_{{season}}.parquet",
-    "player_box": f"{RELEASES}/espn_nba_player_boxscores/player_box_{{season}}.parquet",
+    "play_by_play": RELEASES + "/espn_{lg}_pbp/play_by_play_{season}.parquet",
+    "player_box": RELEASES + "/espn_{lg}_player_boxscores/player_box_{season}.parquet",
 }
 
 REGULAR_SEASON = 2
 PLAYOFFS = 3
 PLAY_IN = 5
 
-SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates={date}"
-CUP_FIRST_SEASON = 2024  # the In-Season Tournament / NBA Cup began in 2023-24
+SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/basketball/{lg}/scoreboard?dates={date}"
 
 
 class SeasonNotPublished(Exception):
     """sportsdataverse hasn't released this season's files yet (early in a new season)."""
 
 
-def download(season: int, force: bool = False) -> None:
-    RAW.mkdir(parents=True, exist_ok=True)
+def download(lg: League, season: int, force: bool = False) -> None:
+    raw = raw_dir(lg)
+    raw.mkdir(parents=True, exist_ok=True)
     for kind, url in SOURCES.items():
-        dest = RAW / f"{kind}_{season}.parquet"
+        dest = raw / f"{kind}_{season}.parquet"
         if dest.exists() and not force:
             continue
-        print(f"  downloading {dest.name} ...")
-        resp = requests.get(url.format(season=season), timeout=300)
+        print(f"  downloading {lg.name} {dest.name} ...")
+        resp = requests.get(url.format(lg=lg.key, season=season), timeout=300)
         if resp.status_code == 404:
             raise SeasonNotPublished(season)
         resp.raise_for_status()
@@ -78,15 +89,13 @@ def net_changes(subs: pd.DataFrame) -> tuple[list[str], list[str], list[tuple[st
     return sorted(ins), sorted(outs), sorted(pairs)
 
 
-QUARTER_START = 720.0
-
-
-def phase_of(secs: float, to1: float, to2: float) -> str:
+def phase_of(secs: float, to1: float, to2: float, quarter_start: float) -> str:
     """Place a stoppage (seconds left in quarter) relative to that quarter's TO1/TO2.
     Subs within TO_WINDOW_SECS of game clock of a timeout count as that timeout (nearest one
-    if both are close). Quarter-break subs (12:00) always stay "start".
-    to1/to2 are NaN when the quarter had fewer timeouts (comparisons are then False)."""
-    if secs == QUARTER_START:
+    if both are close). Quarter-break subs (12:00 NBA, 10:00 WNBA) always stay "start".
+    to1/to2 are NaN when the quarter had fewer timeouts (comparisons are then False); in the
+    WNBA to2 is always NaN, so everything after TO1 is "mid"."""
+    if secs == quarter_start:
         return "start"
     d1, d2 = abs(secs - to1), abs(secs - to2)
     if d1 <= TO_WINDOW_SECS or d2 <= TO_WINDOW_SECS:
@@ -98,11 +107,13 @@ def phase_of(secs: float, to1: float, to2: float) -> str:
     return "pre1"
 
 
-def extract_season(season: int) -> None:
+def extract_season(lg: League, season: int) -> None:
     """Write slots_{season}.parquet (one row per team/game/quarter/phase with changes, plus
     every TO1/TO2 even when nobody subbed) and players_{season}.parquet (who played)."""
-    pbp = pd.read_parquet(RAW / f"play_by_play_{season}.parquet")
-    box = pd.read_parquet(RAW / f"player_box_{season}.parquet")
+    raw, processed = raw_dir(lg), processed_dir(lg)
+    quarter_start = float(lg.quarter_secs)
+    pbp = pd.read_parquet(raw / f"play_by_play_{season}.parquet")
+    box = pd.read_parquet(raw / f"player_box_{season}.parquet")
 
     pbp = pbp[pbp.season_type.isin([REGULAR_SEASON, PLAYOFFS, PLAY_IN]) & pbp.period_number.between(1, 4)]
     pbp = pbp.sort_values(["game_id", "period_number", "sequence_number"])
@@ -114,11 +125,11 @@ def extract_season(season: int) -> None:
                                "away_team_id", "away_team_abbrev"]]
     )
     timeouts = pbp[pbp.type_text.str.contains("timeout", case=False, na=False)
-                   & (pbp.secs <= QUARTER_START - IGNORE_TO_FIRST_SECS)]  # skip first-2:00 timeouts
+                   & (pbp.secs <= quarter_start - IGNORE_TO_FIRST_SECS)]  # skip first-2:00 timeouts
     # One stoppage = one (game, quarter, clock); both teams calling at the same dead ball counts once
     stoppages = timeouts.drop_duplicates(["game_id", "period_number", "secs"]).copy()
     stoppages["slot"] = stoppages.groupby(["game_id", "period_number"]).cumcount() + 1
-    stoppages = stoppages[stoppages.slot <= 2]
+    stoppages = stoppages[stoppages.slot <= lg.timeouts]
 
     to_secs = stoppages.pivot_table(index=["game_id", "period_number"], columns="slot",
                                     values="secs", aggfunc="first")
@@ -131,7 +142,7 @@ def extract_season(season: int) -> None:
 
     to12 = to_secs.reindex(columns=[1, 2]).rename(columns={1: "to1", 2: "to2"})
     subs = subs.join(to12, on=["game_id", "period_number"])
-    subs["phase"] = [phase_of(s, a, b) for s, a, b in zip(subs.secs, subs.to1, subs.to2)]
+    subs["phase"] = [phase_of(s, a, b, quarter_start) for s, a, b in zip(subs.secs, subs.to1, subs.to2)]
     # Net changes per timeout window (subs at several dead balls around the timeout net out
     # together); other phases net per stoppage. Then pool by phase.
     subs["unit"] = subs.secs.where(~subs.phase.isin(["to1", "to2"]), -1)
@@ -181,8 +192,8 @@ def extract_season(season: int) -> None:
             "outs": sorted(set(rec["outs"])),
             "pairs": rec["pairs"],
         })
-    PROCESSED.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(rows).to_parquet(PROCESSED / f"slots_{season}.parquet", index=False)
+    processed.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(rows).to_parquet(processed / f"slots_{season}.parquet", index=False)
 
     box = box[box.game_id.isin(games.index)]
     players = pd.DataFrame({
@@ -201,58 +212,62 @@ def extract_season(season: int) -> None:
         "fg3m": pd.to_numeric(box.three_point_field_goals_made, errors="coerce").fillna(0),
     })
     players = players[players.minutes > 0]
-    players.to_parquet(PROCESSED / f"players_{season}.parquet", index=False)
+    players.to_parquet(processed / f"players_{season}.parquet", index=False)
 
     teams = box.drop_duplicates("team_id")[["team_id", "team_abbreviation", "team_display_name",
                                             "team_color", "team_alternate_color", "team_logo"]]
-    teams.to_parquet(PROCESSED / f"teams_{season}.parquet", index=False)
-    print(f"  {season}: {games.shape[0]} games, {len(stoppages)} timeout slots")
+    teams.to_parquet(processed / f"teams_{season}.parquet", index=False)
+    print(f"  {lg.name} {lg.season_label(season)}: {games.shape[0]} games, {len(stoppages)} timeout slots")
 
 
-def cup_games(season: int, force: bool = False) -> None:
-    """Save the ESPN game ids of NBA Cup games (group play through the final) to
-    data/raw/cup_{season}.json. The play-by-play files don't flag them, but ESPN's daily
-    scoreboard notes do ("NBA Cup - Group Play", "NBA In-Season Tournament Championship", ...)."""
-    dest = RAW / f"cup_{season}.json"
-    if season < CUP_FIRST_SEASON or (dest.exists() and not force):
+def cup_games(lg: League, season: int, force: bool = False) -> None:
+    """Save the ESPN game ids of in-season cup games (NBA Cup, WNBA Commissioner's Cup) to
+    cup_{season}.json. The play-by-play files don't flag them, but ESPN's daily scoreboard
+    notes do ("NBA Cup - Group Play", "WNBA Commissioner's Cup", ...)."""
+    dest = raw_dir(lg) / f"cup_{season}.json"
+    (y0, m0, d0), (y1, m1, d1) = lg.cup_window
+    window_end = date(season + y1, m1, d1)
+    # Once the cup window has passed, the list can't change: keep it instead of rescanning
+    if season < lg.cup_first_season or (dest.exists() and (not force or date.today() > window_end)):
         return
     ids = []
-    day, last = date(season - 1, 10, 20), min(date(season - 1, 12, 23), date.today())
-    print(f"  scanning {season - 1}-{str(season)[-2:]} schedule for NBA Cup games ...")
+    day, last = date(season + y0, m0, d0), min(window_end, date.today())
+    print(f"  scanning {lg.name} {lg.season_label(season)} schedule for cup games ...")
     while day <= last:
-        resp = requests.get(SCOREBOARD.format(date=f"{day:%Y%m%d}"), timeout=30)
+        resp = requests.get(SCOREBOARD.format(lg=lg.key, date=f"{day:%Y%m%d}"), timeout=30)
         resp.raise_for_status()
         for e in resp.json().get("events", []):
             notes = " ".join(n.get("headline", "") for n in e["competitions"][0].get("notes", []))
-            if "NBA Cup" in notes or "In-Season Tournament" in notes:
+            if any(tag in notes for tag in lg.cup_notes):
                 ids.append(int(e["id"]))
         day += timedelta(days=1)
         time.sleep(0.25)
     dest.write_text(json.dumps(sorted(ids)))
 
 
-def prune() -> None:
-    """Delete data for seasons that have rolled out of the SEASONS window."""
-    keep = {str(s) for s in SEASONS}
-    for folder in (RAW, PROCESSED):
+def prune(lg: League) -> None:
+    """Delete data for seasons that have rolled out of the league's season window."""
+    keep = {str(s) for s in lg.seasons}
+    for folder in (raw_dir(lg), processed_dir(lg)):
         for f in folder.glob("*_*.*") if folder.exists() else []:
             season = f.stem.rsplit("_", 1)[-1]
-            if season.isdigit() and len(season) == 4 and season not in keep:
-                print(f"  removing {f.name} (outside the {len(SEASONS)}-season window)")
+            if f.is_file() and season.isdigit() and len(season) == 4 and season not in keep:
+                print(f"  removing {lg.name} {f.name} (outside the {len(keep)}-season window)")
                 f.unlink()
 
 
 def update(all_seasons: bool = False, force: bool = False) -> None:
-    seasons = SEASONS if all_seasons else [CURRENT_SEASON]
-    for season in seasons:
-        try:
-            # Current season changes daily; past seasons only need downloading once
-            download(season, force=force or season == CURRENT_SEASON)
-        except SeasonNotPublished:
-            # Right after the rollover the new season's files may not exist yet; the site
-            # keeps showing the latest season that does (see stats.latest_season)
-            print(f"  {season - 1}-{str(season)[-2:]} data isn't published yet - skipping")
-            continue
-        cup_games(season, force=force or season == CURRENT_SEASON)
-        extract_season(season)
-    prune()
+    for lg in LEAGUES:
+        current = lg.current_season
+        for season in (lg.seasons if all_seasons else [current]):
+            try:
+                # Current season changes daily; past seasons only need downloading once
+                download(lg, season, force=force or season == current)
+            except SeasonNotPublished:
+                # Right after the rollover the new season's files may not exist yet; the site
+                # keeps showing the latest season that does (see stats.latest_season)
+                print(f"  {lg.name} {lg.season_label(season)} data isn't published yet - skipping")
+                continue
+            cup_games(lg, season, force=force or season == current)
+            extract_season(lg, season)
+        prune(lg)

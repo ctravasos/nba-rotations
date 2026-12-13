@@ -3,7 +3,7 @@
 <div class="page-header">
   <div>
     <h1>Today</h1>
-    <div class="sub">{{ season_label(CURRENT_SEASON) }} · tap a game for both teams' timeout & quarter-break subs side by side</div>
+    <div class="sub">{{ lg.season_label(lg.current) }} · tap a game for both teams' timeout & quarter-break subs side by side</div>
   </div>
 </div>
 
@@ -13,8 +13,8 @@
   {% if d.games %}
   <div class="game-strip">
     {% for g in d.games %}
-    <a class="game-card" href="{{ base }}/games/{{ g.id }}/">
-      <div class="game-status">{{ g.status }}</div>
+    <a class="game-card" href="{{ base }}{{ g.href }}">
+      <div class="game-status">{{ g.status }}{% if g.league != "NBA" %}<span class="game-league">{{ g.league }}</span>{% endif %}</div>
       {% for side in ('away', 'home') %}
       <div class="game-team" style="--team-c: {{ g[side].color or 'var(--surface-2)' }}">
         {% if g[side].logo %}<img src="{{ g[side].logo }}" alt="">{% endif %}
