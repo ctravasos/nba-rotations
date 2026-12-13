@@ -246,3 +246,4 @@ th.to-col { color: #fff; font-weight: 700; }
 .mini col.c-split { width: 12%; }
 .mini td.num + td.num { padding-left: 12px; }
 .mini tr.diff-row td.num { white-space: nowrap; }
+.nav-logo img { width: 24px; height: 24px; display: block; }
