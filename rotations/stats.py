@@ -2,6 +2,7 @@
 import json
 from collections import Counter
 from dataclasses import dataclass
+from datetime import date, timedelta
 from functools import lru_cache
 
 import pandas as pd
@@ -157,12 +158,42 @@ def _team_game_order(ev: pd.DataFrame) -> list:
     return sorted(ev.game_id.unique(), key=lambda g: ev.loc[ev.game_id == g, "game_date"].iloc[0])
 
 
-def _active(lg: League, season: int, roster: pd.DataFrame, game_ids: list) -> set:
-    """Players to list. Current season: only those who played in one of the team's last 10
-    games (drops injured, traded and out-of-rotation players). Past seasons: everyone."""
+LIVE_SEASON_DAYS = 30  # a season with a game this recently is still in progress
+
+
+@lru_cache(maxsize=None)
+def current_teams(lg: League, season: int) -> dict[str, str | None]:
+    """Each player's current team, so traded players are only listed on their new team.
+
+    While the season is in progress, ESPN's live rosters decide (data.rosters): they change
+    the moment a trade goes through. A player on no roster has been waived or released (None).
+    Otherwise (rosters missing, stale or partial, or the season is over) it's the team of the
+    player's most recent game, which keeps a finished season's final rosters intact through
+    the offseason."""
+    slots, players, teams = load(lg, season)
+    dates = slots.drop_duplicates("game_id").set_index("game_id").game_date
+    by_game = (players.assign(date=players.game_id.map(dates)).sort_values("date")
+               .groupby("player_id").team.last().to_dict())
+    in_progress = date.fromisoformat(max(dates)) >= date.today() - timedelta(days=LIVE_SEASON_DAYS)
+    path = raw_dir(lg) / "rosters.json"
+    if not (in_progress and path.exists()):
+        return by_game
+    live = json.loads(path.read_text())
+    if live["season"] != season or date.fromisoformat(live["fetched"]) < date.today() - timedelta(days=2):
+        return by_game
+    abbr_of = dict(zip(teams.team_id.astype(int), teams.abbr))
+    return {pid: abbr_of.get(live["players"].get(pid)) for pid in by_game}
+
+
+def _active(lg: League, season: int, abbr: str, roster: pd.DataFrame, game_ids: list) -> set:
+    """Players to list for a team. Current season: those who played in one of the team's last
+    10 games (drops injured and out-of-rotation players) and are still on the team (drops
+    traded and released players). Past seasons: everyone."""
     if season != latest_season(lg):
         return set(roster.player_id)
-    return set(roster.loc[roster.game_id.isin(game_ids[-RECENT_GAMES:]), "player_id"])
+    current = current_teams(lg, season)
+    recent = set(roster.loc[roster.game_id.isin(game_ids[-RECENT_GAMES:]), "player_id"])
+    return {pid for pid in recent if current.get(pid) == abbr}
 
 
 @lru_cache(maxsize=None)  # team pages and game pages share these
@@ -171,7 +202,7 @@ def team_season(lg: League, season: int, abbr: str) -> dict:
     ev = slots[slots.team == abbr]
     roster = players[players.team == abbr]
     game_ids = _team_game_order(ev)
-    active = _active(lg, season, roster, game_ids)
+    active = _active(lg, season, abbr, roster, game_ids)
     # L10 = each player's own last 10 games played, skipping games they missed
     order = {gid: i for i, gid in enumerate(game_ids)}
     last_played = (roster.assign(order=roster.game_id.map(order)).sort_values("order")
@@ -281,7 +312,7 @@ def all_players(lg: League, season: int) -> list[dict]:
     rows = []
     for abbr, roster in players.groupby("team"):
         ev = slots[slots.team == abbr]
-        active = _active(lg, season, roster, _team_game_order(ev))
+        active = _active(lg, season, abbr, roster, _team_game_order(ev))
         roster = roster[roster.player_id.isin(active)]
         gp = roster.groupby("player_id").game_id.nunique()
         ins, outs = _rates(ev, gp, "ins"), _rates(ev, gp, "outs")

@@ -46,6 +46,7 @@ PLAYOFFS = 3
 PLAY_IN = 5
 
 SCOREBOARD = "https://site.api.espn.com/apis/site/v2/sports/basketball/{lg}/scoreboard?dates={date}"
+ROSTER = "https://site.api.espn.com/apis/site/v2/sports/basketball/{lg}/teams/{team_id}/roster"
 
 
 class SeasonNotPublished(Exception):
@@ -245,6 +246,35 @@ def cup_games(lg: League, season: int, force: bool = False) -> None:
     dest.write_text(json.dumps(sorted(ids)))
 
 
+def rosters(lg: League, season: int) -> None:
+    """Save every team's live ESPN roster to rosters.json ({player id: ESPN team id}).
+    ESPN updates rosters as soon as a trade or signing goes through, so this is how the site
+    knows a traded player's new team before they've played for it (see stats.current_teams).
+    If any team fails to download, nothing is written: a partial list would hide players."""
+    teams = pd.read_parquet(processed_dir(lg) / f"teams_{season}.parquet")
+    # Real teams only: All-Star exhibition teams play a game or two and have no roster
+    slots = pd.read_parquet(processed_dir(lg) / f"slots_{season}.parquet")
+    games = slots[slots.season_type == REGULAR_SEASON].groupby("team_id").game_id.nunique()
+    teams = teams[teams.team_id.isin(games[games >= 0.2 * games.max()].index)]
+    players = {}
+    for team_id in teams.team_id.dropna().astype(int):
+        try:
+            resp = requests.get(ROSTER.format(lg=lg.key, team_id=team_id), timeout=30)
+            resp.raise_for_status()
+        except requests.RequestException as e:
+            print(f"  {lg.name} roster download failed ({e}); using each player's latest game instead")
+            return
+        athletes = resp.json().get("athletes", [])
+        if athletes and "items" in athletes[0]:  # some feeds group players by position
+            athletes = [a for group in athletes for a in group["items"]]
+        for a in athletes:
+            players[str(a["id"])] = int(team_id)
+        time.sleep(0.2)
+    dest = raw_dir(lg) / "rosters.json"
+    dest.write_text(json.dumps({"fetched": date.today().isoformat(), "season": season, "players": players}))
+    print(f"  {lg.name} rosters: {len(players)} players on {len(teams)} teams")
+
+
 def prune(lg: League) -> None:
     """Delete data for seasons that have rolled out of the league's season window."""
     keep = {str(s) for s in lg.seasons}
@@ -270,4 +300,6 @@ def update(all_seasons: bool = False, force: bool = False) -> None:
                 continue
             cup_games(lg, season, force=force or season == current)
             extract_season(lg, season)
+            if season == current:
+                rosters(lg, season)
         prune(lg)
